@@ -27,6 +27,12 @@ Given **one robot image** (640×480) and a **sequence of upcoming actions** (16 
 
 <p align="center"><img src="assets/pipeline-overview.png" width="100%" alt="Inference pipeline"></p>
 
+## 🚀 Code Release
+
+- ✅ Inference code
+- ✅ Training code
+- ✅ [Model weights](https://github.com/gxonu/Worldmodel-AI-Challenge/releases/tag/v1.0)
+
 ## 📊 Results
 
 | Method | Public ↓ | Private ↓ | Action ↓ | DINO + Video ↓ |
@@ -104,7 +110,13 @@ hf download nvidia/Cosmos-Predict2.5-2B \
   --local-dir pretrained/checkpoints
 ```
 
-Our trained weights are distributed separately because of their size. See [`weights/README.md`](weights/README.md).
+Then download our trained weights (465 MB) from the [v1.0 release](https://github.com/gxonu/Worldmodel-AI-Challenge/releases/tag/v1.0):
+
+```bash
+wget -P weights https://github.com/gxonu/Worldmodel-AI-Challenge/releases/download/v1.0/v014_stride4_200k_soup.pt
+```
+
+See [`weights/README.md`](weights/README.md) for all released files.
 
 ## 🚀 Quick Start
 

@@ -17,6 +17,12 @@
 
 ---
 
+## 공개 항목
+
+- ✅ 추론 코드
+- ✅ 학습 코드
+- ✅ [모델 가중치](https://github.com/gxonu/Worldmodel-AI-Challenge/releases/tag/v1.0)
+
 ## 결과
 
 | 구성 | Public | Private | Action | DINO+Video |
@@ -113,7 +119,11 @@ hf download nvidia/Cosmos-Predict2.5-2B \
   --local-dir pretrained/checkpoints
 ```
 
-학습 완료 가중치는 용량 문제로 별도 배포합니다 — [`weights/README.md`](weights/README.md)
+학습 완료 가중치(465MB)는 [v1.0 Release](https://github.com/gxonu/Worldmodel-AI-Challenge/releases/tag/v1.0)에서 받습니다. 전체 파일은 [`weights/README.md`](weights/README.md)를 참고하세요.
+
+```bash
+wget -P weights https://github.com/gxonu/Worldmodel-AI-Challenge/releases/download/v1.0/v014_stride4_200k_soup.pt
+```
 
 ### 3. 제출 결과 복원
 
