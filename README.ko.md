@@ -145,7 +145,7 @@ pretrained/cosmos-predict2.5/.venv/bin/python train.py \
 ├── configs/            # 학습 · 추론 고정 설정 (seed, hyperparameter)
 ├── logs/               # Stage 1 · Stage 2 학습 로그
 ├── assets/             # 아키텍처 · 정성 결과
-├── presentation/       # 발표 슬라이드 · 스크립트
+├── presentation/       # 발표 슬라이드
 └── docs/REPRODUCE.md   # 재현 절차 상세
 ```
 
@@ -196,7 +196,6 @@ pretrained/cosmos-predict2.5/.venv/bin/python train.py \
 ## 발표 자료
 
 - 슬라이드 — [`presentation/slides.pdf`](presentation/slides.pdf)
-- 발표 스크립트 — [`presentation/script.txt`](presentation/script.txt)
 
 ## 팀
 

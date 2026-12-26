@@ -137,7 +137,7 @@ See [`docs/REPRODUCE.md`](docs/REPRODUCE.md) for the full procedure (in Korean).
 ├── configs/            # Fixed training and inference settings
 ├── logs/               # Stage 1 and Stage 2 training logs
 ├── assets/             # Figures and qualitative results
-├── presentation/       # Slides and script
+├── presentation/       # Slides
 └── docs/REPRODUCE.md   # Detailed reproduction steps
 ```
 
