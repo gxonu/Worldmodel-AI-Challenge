@@ -1,93 +1,87 @@
-# 로봇 미래 행동 영상 생성 : 월드 모델 챌린지
+<div align="center">
+<h1>Action-Conditioned Robot World Model</h1>
+<h4>Predicting Future Robot Videos from a Single Image and an Action Sequence</h4>
 
-![전체 파이프라인](assets/pipeline-overview.png)
+<a href="https://gxonu.github.io/">Geonwoo Kim</a>, &nbsp;Sanghyeok Lee, &nbsp;Jihye Kang
+<br/>
+<sub>Team 최후의 18시간 (The Last 18 Hours)</sub>
 
-현재 로봇 이미지 **1장**(640×480)과 앞으로 수행할 **행동 시퀀스**(16×6)를 입력받아,
-그 행동을 따라 움직이는 **미래 영상 16프레임**을 생성하는 2026 인하 인공지능 챌린지 **대학원생 트랙 2위(최우수상) 솔루션**입니다. · 팀 `최후의 18시간`
+<h3>🏆 2nd Place (Top Excellence Award), Graduate Division<br/>2026 Inha AI Challenge</h3>
+
+[![Challenge](https://img.shields.io/badge/DACON-Challenge-1f6feb.svg)](https://dacon.io/competitions/official/236736/overview/description)
+[![Base Model](https://img.shields.io/badge/Base_Model-Cosmos--Predict2.5--2B-76b900.svg)](https://huggingface.co/nvidia/Cosmos-Predict2.5-2B)
+[![Slides](https://img.shields.io/badge/Slides-PDF-b31b1b.svg)](presentation/slides.pdf)
+[![한국어](https://img.shields.io/badge/README-한국어-6b7280.svg)](README.ko.md)
+
+</div>
 
 <p align="center">
-  <img src="assets/qualitative_3x3.png" width="100%">
+  <img src="assets/qualitative.gif" width="92%" alt="Ground truth, official baseline, and our generated videos">
   <br>
-  <em>위: 정답 · 가운데: 공식 Baseline · 아래: 제출 모델 — <a href="assets/qualitative_3x3.mp4">재생 영상</a></em>
+  <sub>Train hold-out clips, since the evaluation ground truth is private. Ours is shown before background restoration. <a href="assets/qualitative.mp4">Full-quality video</a></sub>
 </p>
 
-> 정성 예시는 정답 영상이 공개된 train 홀드아웃 세트 기준입니다 (평가 세트는 정답 비공개).
+## About
 
----
+Given **one robot image** (640×480) and a **sequence of upcoming actions** (16 steps × 6 joints), our model generates the **16 future frames** in which the robot carries out those actions. It adapts NVIDIA's action-conditioned Cosmos-Predict2.5-2B with lightweight LoRA, uses a latent inverse dynamics model (IDM) to keep the motion faithful to the input actions, and restores the static background from the first frame. The final submission improves the public score by **66.1%** over the official baseline.
 
-## 결과
+<p align="center"><img src="assets/pipeline-overview.png" width="100%" alt="Inference pipeline"></p>
 
-| 구성 | Public | Private | Action | DINO+Video |
-|---|---:|---:|---:|---|
-| 공식 Baseline (diffusion) | 0.51708 | – | 0.5792 | 0.951 — 외관 붕괴 |
-| 정지영상 (첫 프레임 반복) | 0.30321 | – | 0.4287 | 0.439 — 외관 보존 |
-| Cosmos + LoRA (Stage 1) | 0.22053 | – | – | – |
-| **최종 : Stage 2 + Soup + 배경 앵커** | **0.17533** | **0.19226** | – | – |
+## 📊 Results
 
-> `Score = 0.3 × DINO + 0.3 × Video(R3D) + 0.4 × Action MAE` — **낮을수록 좋음**
-> 공식 Baseline 대비 **2.7배** 개선, Private 리더보드 2위.
+| Method | Public ↓ | Private ↓ | Action ↓ | DINO + Video ↓ |
+|---|---:|---:|---:|---:|
+| Official baseline (diffusion) | 0.51708 | - | 0.5792 | 0.951 |
+| Static video (first frame repeated) | 0.30321 | - | 0.4287 | 0.439 |
+| Cosmos + LoRA (Stage 1) | 0.22053 | - | - | - |
+| **Ours (Stage 2 + soup + background restoration)** | **0.17533** | **0.19226** | - | - |
 
----
+`Score = 0.3 × DINO + 0.3 × Video (R3D) + 0.4 × Action MAE`, lower is better. DINO + Video values are derived from the score formula.
 
-## 핵심 아이디어
+## 💡 Key Idea
 
-평가식을 뜯어보니 **정지영상(첫 프레임을 16번 반복)이 공식 Baseline보다 좋았습니다**(0.303 vs 0.517).
-생성 모델이 화면을 뭉개면서 외관 점수(60%)를 잃는 동안, 아무것도 하지 않는 쪽이 오히려 앞선 것입니다.
-여기서 설계 방향이 정해졌습니다.
+Before training, we analyzed the metric and found that **a static video, the first frame repeated 16 times, beats the official baseline** (0.303 vs. 0.517). The baseline corrupts the scene while generating motion and loses the appearance terms, which make up 60% of the score. This set our design:
 
-| 관찰 | 설계 |
+| Observation | Design choice |
 |---|---|
-| 외관이 무너지면 점수의 60%를 잃는다 | **외관 보존** — 움직임 영역 밖의 배경을 첫 이미지로 복원 |
-| 처음부터 학습하면 화질을 못 따라간다 | **사전학습 활용** — 백본은 고정, LoRA와 행동 임베더만 학습 |
-| 정지영상은 행동 점수(40%)에서 한계 | **행동 정합성 강화** — 자체 행동 판독기(IDM)로 입력 행동과의 차이를 줄이도록 학습 |
+| A corrupted appearance costs up to 60% of the score | **Preserve appearance**: restore the background outside the moving region from the first frame |
+| Training from scratch cannot match the visual quality | **Reuse a pretrained prior**: freeze the backbone, train only LoRA and the action embedder |
+| A static video is capped on the action term (40%) | **Strengthen action fidelity**: penalize the gap between the input actions and those read back by our own IDM |
 
----
+## 🧩 Architecture
 
-## 아키텍처
+The base model is **Cosmos-Predict2.5-2B** (action-conditioned). All 28 DiT blocks stay frozen. We train only **LoRA (r = 32)** on the attention and MLP layers and the **action embedder**, 113.4M parameters in total.
 
-베이스 모델은 **NVIDIA Cosmos-Predict2.5-2B** (action-conditioned)입니다.
-백본 28개 DiT 블록은 동결하고, Attention/MLP의 **LoRA(r32)** 와 **행동 임베더**만 학습합니다 (학습 파라미터 113.4M).
+<p align="center"><img src="assets/architecture.png" width="100%" alt="Model architecture"></p>
 
-<p align="center"><img src="assets/architecture.png" width="100%"></p>
+The 16×6 action sequence is split into chunks of 4 steps. Two MLPs map each chunk to a **time condition (2048D)** and an **AdaLN condition (6144D)**, which are injected into the DiT.
 
-행동 시퀀스(16×6)를 4시점씩 묶어 두 개의 MLP에 통과시키고, 각각 **시간 조건(2048D)** 과 **AdaLN 조건(6144D)** 으로 DiT에 주입합니다.
+## 🏋️ Training
 
----
+<p align="center"><img src="assets/training.png" width="100%" alt="Training stages and Stage 2 objective"></p>
 
-## 학습
-
-| 단계 | 데이터 | 설정 | 구간 |
+| Stage | Data | Setting | Steps |
 |---|---|---|---|
-| **Stage 1** — 기본 학습 | 클립 104,368개 / stride 8 | LoRA + Action Encoder | 0 → 4,375 step |
-| **Latent IDM** — 행동 판독기 | 학습 영상의 latent + 정답 행동 | 학습 후 가중치 고정 | 별도 학습 |
-| **Stage 2** — 행동 정합 강화 | 클립 203,165개 / stride 4 | + IDM 보조 손실 (30% step에 적용) | 4,375 → 25,000 step |
-| **Model Soup** | Stage 2 체크포인트 4개 | 23,125 / 23,750 / 24,375 / 25,000 평균 | 최종 가중치 |
+| **Stage 1**, base training | 104,368 clips, stride 8 | LoRA + action embedder | 0 → 4,375 |
+| **Latent IDM**, action reader | Train video latents + ground-truth actions | Frozen after training | Separate |
+| **Stage 2**, action fidelity | 203,165 clips, stride 4 | + IDM loss on 30% of steps | 4,375 → 25,000 |
+| **Model soup** | 4 Stage 2 checkpoints | Average of 23,125 / 23,750 / 24,375 / 25,000 | Final weights |
 
-- 전체 손실 = Flow Matching Loss + λ · IDM 행동 정합 손실 → **Validation Loss 0.130 → 0.104**
-- 최대 **73.9GB VRAM** (대회 제한 96GB 내), 학습 총 ~12시간 (제한 4일 내)
+- Total loss = flow matching loss + λ × IDM action loss, with λ = 0.3. **Validation loss drops from 0.130 to 0.104.**
+- Peak memory is **73.9 GB** (limit 96 GB) and total training takes about 12 hours (limit 4 days).
 
----
+## 🎥 Inference and Post-processing
 
-## 추론과 후처리
+All 216 evaluation samples use **one fixed setting**: 30 steps, seed 7, auto-guidance 0.6. After generation, the **given actions alone** decide whether to restore the background:
 
-216개 평가 샘플 전체에 **동일한 고정 설정**을 사용합니다 — `steps 30, seed 7, auto-guidance 0.6`.
+- **Mean shoulder-lift angle > 45°**: keep only the moving region and restore the rest from the first frame
+- **Otherwise**: keep the generated video as is
 
-생성 후, **제공된 행동만 보고** 배경 복원 여부를 결정합니다.
+The motion mask is the pixel difference between the generated video and the first frame. Routing never uses sample IDs, ground-truth videos, other samples, or scorer features, and the official kit is used only for CSV conversion. The full run takes **27 minutes for 216 samples** (limit 1 hour).
 
-```
-평균 어깨 관절각 > 45°  ──예──▶  움직임 영역만 남기고 배경을 첫 이미지로 복원
-                        ──아니오──▶  생성 영상 그대로
-```
+## 🛠️ Environment Setup
 
-움직임 마스크는 생성 영상과 첫 이미지의 픽셀 차이로 계산합니다.
-분기에 sample ID·정답 영상·다른 샘플·채점기 feature는 일절 사용하지 않으며, 공식 Kit은 CSV 변환에만 사용합니다.
-추론 전체 소요는 **216샘플 27분** (제한 1시간 내).
-
----
-
-## 실행
-
-### 1. 환경
+Tested on Ubuntu 22.04, Python 3.10, and PyTorch 2.7.0+cu128.
 
 ```bash
 git clone https://github.com/nvidia-cosmos/cosmos-predict2.5.git pretrained/cosmos-predict2.5
@@ -96,12 +90,11 @@ cd pretrained/cosmos-predict2.5 && uv sync --python 3.10 --extra cu128
 uv pip install --python .venv/bin/python -r ../../requirements_train_infer.txt && cd ../..
 ```
 
-Ubuntu 22.04 · Python 3.10 · PyTorch 2.7.0+cu128 기준입니다.
-공식 CSV Kit은 충돌을 피해 별도 환경(Python 3.12)에서 실행합니다 — `requirements_scoring_kit.txt`.
+The official CSV kit runs in a separate Python 3.12 environment to avoid conflicts. See `requirements_scoring_kit.txt`.
 
-### 2. 데이터와 사전학습 가중치
+## 📥 Data and Weights
 
-`data/`, `submission_kit/`에 대회 `open.zip` 원본을 그대로 넣고, HuggingFace에서 공개 체크포인트 3개를 받습니다.
+Place the original contents of the challenge `open.zip` in `data/` and `submission_kit/`, then download three public checkpoints from Hugging Face:
 
 ```bash
 hf download nvidia/Cosmos-Predict2.5-2B \
@@ -111,16 +104,18 @@ hf download nvidia/Cosmos-Predict2.5-2B \
   --local-dir pretrained/checkpoints
 ```
 
-학습 완료 가중치는 용량 문제로 별도 배포합니다 — [`weights/README.md`](weights/README.md)
+Our trained weights are distributed separately because of their size. See [`weights/README.md`](weights/README.md).
 
-### 3. 제출 결과 복원
+## 🚀 Quick Start
+
+**Reproduce the submission**
 
 ```bash
 pretrained/cosmos-predict2.5/.venv/bin/python inference.py --weight-mode packaged --gpu 0
 # → outputs/final/submission_features.csv
 ```
 
-### 4. 처음부터 학습
+**Train from scratch** (preprocessing → Stage 1 → IDM → Stage 2 → soup)
 
 ```bash
 pretrained/cosmos-predict2.5/.venv/bin/python train.py \
@@ -128,81 +123,63 @@ pretrained/cosmos-predict2.5/.venv/bin/python train.py \
   --work-root work --gpu 0 --stage all
 ```
 
-전처리 → Stage 1 → IDM → Stage 2 → Soup이 순서대로 실행됩니다. 자세한 절차는 [`docs/REPRODUCE.md`](docs/REPRODUCE.md).
+See [`docs/REPRODUCE.md`](docs/REPRODUCE.md) for the full procedure (in Korean).
 
----
-
-## 저장소 구조
+<details>
+<summary><b>Repository structure</b></summary>
 
 ```
-├── train.py / inference.py / preprocess.py   # 단일 GPU 진입점
+├── train.py / inference.py / preprocess.py   # Single-GPU entry points
 ├── code/
-│   ├── preprocess/     # 인덱스 · VAE latent 사전 인코딩 · stride manifest
-│   ├── train/          # LoRA 학습, IDM 학습, Model Soup
-│   └── inference/      # 영상 생성, 행동 기반 후처리, 제출 검증
-├── configs/            # 학습 · 추론 고정 설정 (seed, hyperparameter)
-├── logs/               # Stage 1 · Stage 2 학습 로그
-├── assets/             # 아키텍처 · 정성 결과
-├── presentation/       # 발표 슬라이드 · 스크립트
-└── docs/REPRODUCE.md   # 재현 절차 상세
+│   ├── preprocess/     # Index, VAE latent pre-encoding, stride manifests
+│   ├── train/          # LoRA training, IDM training, model soup
+│   └── inference/      # Video generation, action-routed post-processing, submission checks
+├── configs/            # Fixed training and inference settings
+├── logs/               # Stage 1 and Stage 2 training logs
+├── assets/             # Figures and qualitative results
+├── presentation/       # Slides and script
+└── docs/REPRODUCE.md   # Detailed reproduction steps
 ```
 
----
+</details>
 
-## 구현과 그림의 대응
+<details>
+<summary><b>Where each figure component lives in the code</b></summary>
 
-위 그림의 각 요소가 코드 어디에 있는지 정리합니다.
-
-**파이프라인** ([`assets/pipeline-overview.png`](assets/pipeline-overview.png))
-
-| 그림 요소 | 구현 |
+| Component | Implementation |
 |---|---|
-| 입력 — 조건 이미지 · 행동 시퀀스 | `code/train/so100_dataset.py` (학습 클립), `code/preprocess/build_index.py` · `rebuild_latent_manifest.py` (stride 8/4 창 구성) |
-| VAE latent 사전 인코딩 | `code/preprocess/precompute_latents.py` |
-| 생성 모델 — Cosmos DiT ×28 | `code/train/load_dit.py` · `build_dit()` (`ActionChunkConditionedMinimalV1LVGDiT`) |
-| Stage 1 · Stage 2 학습 루프 | `code/train/train_lora.py` — Flow Matching 손실 (`rf_loss`) |
-| Latent IDM (행동 판독기) | `code/train/train_latent_idm2.py` · `LatentIDM2` |
-| IDM 보조 손실 | `code/train/train_lora.py` — `aux_l1 = |IDM(x̂₀) − action|`, `AUX=1` · `W_AUX=0.3` · `P_AUX=0.3` |
-| Model Soup | `code/train/make_soup.py` |
-| 생성 영상 (steps 30 · seed 7 · AG 0.6) | `code/inference/generate_eval.py`, 설정은 `configs/inference_config.json` |
-| 행동 기반 후처리 (45° 분기 · 배경 복원) | `code/inference/postprocess.py` · `use_anchor()` · `background_anchor()` |
-| 공식 Kit 변환 · 제출 검증 | `inference.py` (Kit 호출), `code/inference/verify_submission.py` |
+| Condition frame and actions | `code/train/so100_dataset.py` (training clips), `code/preprocess/build_index.py` and `rebuild_latent_manifest.py` (stride 8/4 windows) |
+| VAE latent pre-encoding | `code/preprocess/precompute_latents.py` |
+| Cosmos DiT × 28 | `build_dit()` in `code/train/load_dit.py` (`ActionChunkConditionedMinimalV1LVGDiT`) |
+| Time and AdaLN conditions | `use_adaln_lora=True` in `load_dit.py` |
+| Action embedder (two MLPs) | Cosmos `action_embedder`, unfrozen in `train_lora.py`. The first layer (fc1) is re-initialized because the input size differs |
+| LoRA r = 32 | `LoraConfig(target_modules=[q_proj, k_proj, v_proj, output_proj, layer1, layer2])` in `train_lora.py` |
+| Frozen base weights | `train_lora.py` trains only LoRA and the action-conditioning parameters |
+| Stage 1 and Stage 2 loop | `code/train/train_lora.py`, flow matching loss (`rf_loss`) |
+| Latent IDM | `LatentIDM2` in `code/train/train_latent_idm2.py` |
+| IDM loss | `train_lora.py`, `aux_l1 = \|IDM(x̂₀) − action\|` with `AUX=1`, `W_AUX=0.3`, `P_AUX=0.3` |
+| Model soup | `code/train/make_soup.py` |
+| Video generation | `code/inference/generate_eval.py`, settings in `configs/inference_config.json` |
+| Background restoration | `use_anchor()` and `background_anchor()` in `code/inference/postprocess.py` |
+| CSV conversion and checks | `inference.py` (calls the kit), `code/inference/verify_submission.py` |
 
-**아키텍처** ([`assets/architecture.png`](assets/architecture.png))
+`code/train/action_token_dit.py` (`ATOK=1`) and `code/train/unified_losses.py` (`UNIFIED_V2=1`) are experimental variants. They are off by default and **not used in the final submission**.
 
-| 그림 요소 | 구현 |
-|---|---|
-| 행동 임베더 (두 개의 MLP) | Cosmos 기본 구조의 `action_embedder` — `train_lora.py`에서 학습 대상으로 해제. 첫 층(fc1)은 입력 차원이 달라 재초기화 |
-| LoRA r32 (Self/Cross-Attention · MLP) | `train_lora.py` · `LoraConfig(target_modules=[q_proj, k_proj, v_proj, output_proj, layer1, layer2])` |
-| 시간 조건 · AdaLN 조건 주입 | `load_dit.py` · `use_adaln_lora=True` |
-| 기본 가중치 고정 | `train_lora.py` — LoRA와 행동 조건 파라미터(`action_embedder` 등)만 학습, 나머지 동결 |
+</details>
 
-> `code/train/action_token_dit.py`(행동 토큰 cross-attention, `ATOK=1`)와 `code/train/unified_losses.py`(`UNIFIED_V2=1`)는
-> 실험 과정에서 시도한 변형으로, **최종 제출 모델에는 사용되지 않았습니다** (기본값 off).
+## 🔭 Limitations and Future Work
 
----
+- **Post-processing threshold**: 45° was chosen by comparing submissions. It should be selected on a separate validation set.
+- **Visual quality**: blur and artifacts remain, and object shapes and robot joints are not fully stable across frames.
+- **Fixed inference**: we generate one candidate with 30 steps. Fewer steps, distillation, and multi-candidate selection are left to explore.
+- **Model capacity**: larger backbones and structures for stronger temporal consistency remain to be tested.
 
-## 한계와 향후 방향
+## 🙏 Acknowledgements
 
-- **후처리 기준의 일반화** — 45° 임계값을 제출 결과 비교로 선정했습니다. 별도 검증셋 기반 선정이 필요합니다.
-- **시각적 품질** — 영상 뭉개짐과 아티팩트가 남아 있고, 물체 형태·로봇 관절 구조가 프레임 사이에서 불안정합니다.
-- **고정된 추론** — 30단계 샘플링으로 단일 후보만 생성합니다. 단계 축소·증류와 복수 후보 선택을 실험할 여지가 있습니다.
-- **모델 용량** — 더 큰 백본의 효과 검증, 시간적 일관성을 강화하는 구조 개선.
+Built on [Cosmos-Predict2.5](https://github.com/nvidia-cosmos/cosmos-predict2.5) by NVIDIA. Our training recipe started from the public [inha_chall_2026](https://github.com/lexxsh/inha_chall_2026) solution. We reused only its code and recipe, and trained our own LoRA weights on the challenge data.
 
----
+## 📄 License
 
-## 발표 자료
+The trained weights are derivatives of NVIDIA Cosmos-Predict2.5-2B. See [`LICENSES/NVIDIA_OPEN_MODEL_LICENSE.txt`](LICENSES/NVIDIA_OPEN_MODEL_LICENSE.txt) for redistribution terms.
 
-- 슬라이드 — [`presentation/slides.pdf`](presentation/slides.pdf)
-- 발표 스크립트 — [`presentation/script.txt`](presentation/script.txt)
-
-## 팀
-
-강지혜 · 김건우 · 이상혁
-
-## 라이선스
-
-학습 가중치는 NVIDIA Cosmos-Predict2.5-2B 기반 파생 가중치입니다.
-재배포 조건은 [`LICENSES/NVIDIA_OPEN_MODEL_LICENSE.txt`](LICENSES/NVIDIA_OPEN_MODEL_LICENSE.txt)를 확인하세요.
-
-> Licensed by NVIDIA Corporation under the NVIDIA Open Model License · Built on NVIDIA Cosmos
+> Licensed by NVIDIA Corporation under the NVIDIA Open Model License. Built on NVIDIA Cosmos.
